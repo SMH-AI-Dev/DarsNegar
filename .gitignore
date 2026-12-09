@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local data, recordings, and generated media
+backend/data/
+backend/.env
+backend/demo_pid.txt
+backend/demo_job.txt
+*.mp4
+*.wav
+*.onnx
+*.traineddata
+
+# Android and Gradle
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/build/
+android/*.iml
+
+# Local signing material must never be committed or pushed
+.local-signing/
+.local-agent/
+android/*.jks
+android/*.keystore
+android/signing.properties

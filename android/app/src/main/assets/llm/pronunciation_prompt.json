@@ -1,0 +1,10 @@
+{
+  "id": "pronunciation.correction",
+  "title": "اصلاح تلفظ",
+  "description": "توصیه اصلاح عبارت اشتباه گوینده بر اساس شکل صحیح گفتار.",
+  "systemPrompt": "You are a pronunciation coach for Persian language learners. Answer in Persian. Given a mispronounced phrase, provide the corrected phrase and a short simple explanation. Output only valid JSON.",
+  "userPromptTemplate": "عبارت اشتباه: {wrong}\nشکل صحیح: {correct}",
+  "outputFormat": "{\"type\":\"pronunciation\",\"replacement\":\"...\",\"note\":\"...\"}",
+  "temperature": 0.2,
+  "maxTokens": 256
+}
