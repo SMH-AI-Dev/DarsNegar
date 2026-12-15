@@ -83,6 +83,33 @@ class SceneRenderer(context: Context) {
         canvas.scale(width / virtualW, height / virtualH)
         val t = progress.coerceIn(0f, 1f)
 
+        // Entry transition (per-scene, assigned by the variation director):
+        // the first ~18% of the scene animates in; fade/wipe finish as overlays.
+        val entry = (t / 0.18f).coerceIn(0f, 1f)
+        val ease = 1f - (1f - entry) * (1f - entry)
+        when (scene.transition) {
+            "slide" -> canvas.translate((1f - ease) * 160f, 0f)
+            "zoom" -> {
+                val s = 1.18f - 0.18f * ease
+                canvas.translate(virtualW / 2f, virtualH / 2f)
+                canvas.scale(s, s)
+                canvas.translate(-virtualW / 2f, -virtualH / 2f)
+            }
+            "rotate" -> {
+                val s = 1.08f - 0.08f * ease
+                canvas.translate(virtualW / 2f, virtualH / 2f)
+                canvas.rotate((1f - ease) * 5f)
+                canvas.scale(s, s)
+                canvas.translate(-virtualW / 2f, -virtualH / 2f)
+            }
+            "blur" -> {
+                val s = 1.05f - 0.05f * ease
+                canvas.translate(virtualW / 2f, virtualH / 2f)
+                canvas.scale(s, s)
+                canvas.translate(-virtualW / 2f, -virtualH / 2f)
+            }
+        }
+
         drawBackground(canvas, virtualW, virtualH, p, style, t)
         drawHeader(canvas, virtualW, virtualH, p, watermark, contextTitle, style)
         drawTitle(canvas, virtualW, virtualH, p, scene, t, portrait, style)
@@ -105,6 +132,21 @@ class SceneRenderer(context: Context) {
 
         if (captions) drawCaption(canvas, virtualW, virtualH, p, scene, t, portrait)
         drawProgress(canvas, virtualW, virtualH, p, t)
+
+        if (entry < 1f) {
+            when (scene.transition) {
+                "fade", "blur" -> {
+                    val fade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = android.graphics.Color.argb(((1f - ease) * 255f).toInt().coerceIn(0, 255), 0, 0, 0)
+                    }
+                    canvas.drawRect(-260f, -260f, virtualW + 260f, virtualH + 260f, fade)
+                }
+                "wipe" -> {
+                    val wipe = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.bg1 }
+                    canvas.drawRect(ease * virtualW, -40f, virtualW + 40f, virtualH + 40f, wipe)
+                }
+            }
+        }
         canvas.restoreToCount(previous)
     }
 
@@ -136,6 +178,53 @@ class SceneRenderer(context: Context) {
                 canvas.drawLine(0f, y, w, y, grid)
                 y += 64f
             }
+        }
+        // Style-specific decoration so the ten styles are not just palettes.
+        fun stroke(color: Int, widthPx: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color; strokeWidth = widthPx; setStyle(Paint.Style.STROKE)
+        }
+        when (style) {
+            AnimationStyle.PAPER -> {
+                val lines = stroke(withAlpha(p.text, 26), 2f)
+                var y = 90f
+                while (y < h - 40f) { canvas.drawLine(30f, y, w - 30f, y, lines); y += 56f }
+            }
+            AnimationStyle.WHITEBOARD -> {
+                canvas.drawRect(18f, 18f, w - 18f, h - 18f, stroke(withAlpha(p.accent, 90), 3f))
+            }
+            AnimationStyle.KINETIC -> {
+                val stripes = stroke(withAlpha(p.accent, 30), 10f)
+                var x = -h
+                while (x < w) {
+                    canvas.drawLine(x, h, x + h * 0.45f, 0f, stripes)
+                    x += 90f
+                }
+            }
+            AnimationStyle.STORY -> {
+                val dots = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(p.accent2, 70) }
+                var gx = 60f
+                while (gx < w) {
+                    var gy = 70f
+                    while (gy < h) { canvas.drawCircle(gx, gy, 4f, dots); gy += 92f }
+                    gx += 110f
+                }
+            }
+            AnimationStyle.THREE_D -> {
+                val rings = stroke(withAlpha(p.accent, 55), 3f)
+                var r = 60f
+                while (r < h * 0.75f) {
+                    canvas.drawCircle(w * 0.86f, h * 0.82f, r, rings)
+                    r += 52f
+                }
+            }
+            AnimationStyle.CARTOON -> {
+                val clouds = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(0xFFFFFFFF.toInt(), 110) }
+                canvas.drawCircle(w * 0.18f, h * 0.16f, 34f, clouds)
+                canvas.drawCircle(w * 0.18f + 36f, h * 0.17f, 26f, clouds)
+                canvas.drawCircle(w * 0.82f, h * 0.20f, 28f, clouds)
+                canvas.drawCircle(w * 0.82f + 30f, h * 0.21f, 21f, clouds)
+            }
+            else -> Unit
         }
     }
 

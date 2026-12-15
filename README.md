@@ -11,14 +11,13 @@
 
 ## ساخت APK اندروید
 
-پروژه با Android Gradle Plugin `8.10.0` و Kotlin `2.1.20` تنظیم شده و build و تست واحد با Gradle `9.9.3` تأیید شده‌اند.
+پروژه با Android Gradle Plugin `8.10.0` و Kotlin `2.1.20` تنظیم شده است. از Gradle Wrapper داخل ریپو (`8.11.1`، سازگار با AGP 8.10) استفاده کنید؛ نصب سراسری Gradle لازم نیست. JDK 17 لازم است (JDK 21 هم تست شده).
 
 ```powershell
 cd android
-# local.properties باید sdk.dir را به Android SDK نصب‌شده تنظیم کند.
-gradle assembleDebug
-gradle testDebugUnitTest
-gradle assembleRelease # با android/signing.properties محلی
+# local.properties باید sdk.dir را به Android SDK نصب‌شده تنظیم کند (در Git نیست).
+.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat assembleRelease # با android/signing.properties محلی؛ بدون آن APK خروجی امضانشده است
 ```
 
 فایل‌های APK در `android/app/build/outputs/apk/` ساخته می‌شوند. Release این نسخه با کلید خصوصی محلی امضا شده است؛ keystore و رمز آن نباید به GitHub فرستاده شوند.

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import ir.darsnegar.ai.AppContainer
 import ir.darsnegar.ai.data.model.VoiceInfo
 import ir.darsnegar.ai.data.repo.SavedVoiceProfile
+import ir.darsnegar.ai.domain.TeacherVoices
 import ir.darsnegar.ai.domain.VoiceCatalog
 import ir.darsnegar.ai.voice.PcmAudio
 import ir.darsnegar.ai.voice.QualityMetrics
@@ -14,6 +15,7 @@ import ir.darsnegar.ai.voice.VoiceRecorder
 import ir.darsnegar.ai.voice.WavUtil
 import ir.darsnegar.ai.voice.toReport
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,23 +51,50 @@ class VoiceStudioViewModel(private val container: AppContainer) : ViewModel() {
 
     private val recorder = VoiceRecorder()
     private var recordJob: Job? = null
+    private var baseSystemVoices: List<VoiceInfo> = emptyList()
 
     init {
         viewModelScope.launch {
             container.voices.profiles.collect { list ->
-                _state.value = _state.value.copy(profiles = list)
+                // Teacher profiles become selectable voices alongside device
+                // voices (pitch/rate tuned from their recorded sample).
+                val all = baseSystemVoices + list.map { TeacherVoices.voiceFor(it) }
+                val selected = _state.value.selectedVoiceId
+                _state.value = _state.value.copy(
+                    profiles = list,
+                    systemVoices = all,
+                    selectedVoiceId = all.firstOrNull { it.id == selected }?.id
+                        ?: all.firstOrNull()?.id ?: selected,
+                )
             }
         }
         viewModelScope.launch {
             val ready = container.tts.ensureReady()
             val persian = ready && container.tts.persianAvailable
             val system = if (persian) VoiceCatalog.systemVoices(container.tts.systemVoices, true) else emptyList()
+            baseSystemVoices = system
+            val profilesNow = runCatching { container.voices.profiles.first() }.getOrDefault(emptyList())
+            val all = system + profilesNow.map { TeacherVoices.voiceFor(it) }
             _state.value = _state.value.copy(
                 loading = false,
                 ttsReady = ready,
                 persianAvailable = persian,
-                systemVoices = system,
-                selectedVoiceId = system.firstOrNull()?.id ?: "",
+                systemVoices = all,
+                selectedVoiceId = all.firstOrNull()?.id ?: "",
+            )
+        }
+    }
+
+    fun previewProfile(profileId: String) {
+        selectVoice(TeacherVoices.voiceId(profileId))
+        speakPreview()
+    }
+
+    fun useAsDefaultVoice(voiceId: String) {
+        viewModelScope.launch {
+            container.settings.setLastVoice(voiceId)
+            _state.value = _state.value.copy(
+                message = "این صدا به‌عنوان صدای پیش‌فرض ساخت ویدیو انتخاب شد.",
             )
         }
     }
@@ -171,8 +200,8 @@ class VoiceStudioViewModel(private val container: AppContainer) : ViewModel() {
                 )
             )
             _state.value = _state.value.copy(
-                message = "پروفایل نمونهٔ صدا ذخیره شد. این پروفایل فعلاً برای آرشیو و تحلیل کیفیت است و " +
-                    "شبیه‌سازی گفتار با آن در این نسخه انجام نمی‌شود.",
+                message = "پروفایل صدا ذخیره شد و حالا در فهرست صداهای «ساخت ویدیو» و ویرایشگر قابل انتخاب است. " +
+                    "خوانش با زیروبمی و سرعت نمونهٔ ضبط‌شدهٔ شما تنظیم می‌شود (تطبیق لحن، نه کلون کامل صدا).",
                 profileName = "",
                 consent = false,
                 recordedFile = null,

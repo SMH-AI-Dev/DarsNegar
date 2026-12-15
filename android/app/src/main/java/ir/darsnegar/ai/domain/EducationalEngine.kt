@@ -46,7 +46,7 @@ class EducationalEngine {
         fun appendScene(scene: Scene, sectionKey: String, idea: String) {
             val index = scenes.size
             scenes += scene.copy(
-                sceneStyle = if (variation != null) director.styleFor(index) else null,
+                sceneStyle = director.styleFor(index),
                 transition = director.transitionFor(index),
                 template = sectionKey,
             )
@@ -248,6 +248,108 @@ class EducationalEngine {
                 "هر پروژه با قلاب آغازین، ترتیب بخش‌ها، سبک صحنه و گذار متفاوت ساخته می‌شود تا دو ویدیو شبیه هم نباشند. " +
                 "این نسخه بدون کلید یا سرویس ابری کار می‌کند و متن تولیدشده در بخش «متن و سناریو» قابل ویرایش و تأیید معلم است.",
         )
+    }
+
+    /**
+     * Builds a storyboard directly from text the teacher entered herself.
+     * The teacher's words are kept verbatim as scene narration (and marked
+     * original); the engine only adds a varied opening, closing, per-scene
+     * style/transition/visual rotation and editable chunking.
+     */
+    fun fromTeacherText(
+        rawText: String,
+        title: String,
+        teacherName: String = "",
+        variation: VariationProfile,
+    ): ScriptPlan {
+        val chunks = splitTeacherText(rawText)
+        require(chunks.isNotEmpty()) { "متنی وارد نشده است." }
+        val displayTitle = title.trim().ifBlank { chunks.first().take(40) }
+        val visualPool = listOf(
+            VisualKind.CONCEPT, VisualKind.STEPS, VisualKind.DIAGRAM,
+            VisualKind.GENERIC, VisualKind.VOCAB, VisualKind.SUMMARY,
+        ).shuffled(kotlin.random.Random(variation.seed))
+        val scenes = mutableListOf<Scene>()
+        val visuals = mutableListOf<String>()
+
+        fun add(scene: Scene, idea: String) {
+            val index = scenes.size
+            scenes += scene.copy(
+                sceneStyle = variation.styleFor(index),
+                transition = variation.transitionFor(index),
+            )
+            visuals += idea
+        }
+
+        add(
+            Scene(
+                id = newId(), title = "شروع", narration = variation.greeting,
+                bullets = listOf(displayTitle), visual = VisualKind.TITLE, durationSec = 6.5f,
+            ),
+            "قلاب آغازین متفاوت برای هر ساخت",
+        )
+        chunks.forEachIndexed { i, chunk ->
+            val sentences = chunk.split(Regex("(?<=[.؟!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+            add(
+                Scene(
+                    id = newId(),
+                    title = "بخش ${i + 1} از ${chunks.size}",
+                    narration = chunk,
+                    bullets = sentences.take(3).map { it.take(72) },
+                    visual = visualPool[i % visualPool.size],
+                    originalText = chunk,
+                    isOriginal = true,
+                    durationSec = estimateNarrationSeconds(chunk).coerceIn(5f, 30f),
+                ),
+                "متن معلم، کلمه‌به‌کلمه، در صحنهٔ خودش",
+            )
+        }
+        val closing = buildString {
+            append(variation.summaryLead)
+            append(" متن درس را با هم خواندیم و نکته‌های اصلی را دیدیم. حالا تو با زبان خودت توضیح بده که چه یاد گرفتی. ")
+            append(directorClosing(variation))
+        }
+        add(
+            Scene(
+                id = newId(), title = "جمع‌بندی", narration = closing,
+                bullets = chunks.map { it.take(48) }.take(3),
+                visual = VisualKind.SUMMARY, durationSec = estimateNarrationSeconds(closing),
+            ),
+            "جمع‌بندی و دعوت به بازگوکردن درس",
+        )
+        return ScriptPlan(
+            objectives = listOf(displayTitle),
+            concepts = chunks.map { it.take(60) },
+            visualIdeas = visuals.distinct(),
+            reviewQuestions = listOf("متن درس را با زبان خودت بازگو کن."),
+            scenes = scenes,
+            sourceExcerpt = rawText.trim(),
+            engineNote = "این سناریو از متن واردشده توسط معلم ساخته شده است. امضای تنوع این ویدیو: ${variation.signature}. " +
+                "هر بار ساخت، قلاب آغازین، سبک و گذار صحنه‌ها و نوع تصویر متفاوت است. متن معلم دست‌نخورده در صحنه‌ها مانده و همهٔ بخش‌ها در ویرایشگر قابل تغییرند.",
+        )
+    }
+
+    /** Splits free text into speakable chunks at paragraph/sentence boundaries. */
+    fun splitTeacherText(rawText: String): List<String> {
+        val paragraphs = rawText.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+        val chunks = mutableListOf<String>()
+        for (paragraph in paragraphs) {
+            if (paragraph.length <= 280) {
+                chunks += paragraph.replace(Regex("\\s+"), " ")
+                continue
+            }
+            val sentences = paragraph.split(Regex("(?<=[.؟!?؛])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+            val current = StringBuilder()
+            for (sentence in sentences) {
+                if (current.isNotEmpty() && current.length + sentence.length > 280) {
+                    chunks += current.toString().trim()
+                    current.clear()
+                }
+                current.append(sentence).append(" ")
+            }
+            if (current.isNotBlank()) chunks += current.toString().trim()
+        }
+        return chunks.map { it.trim() }.filter { it.isNotEmpty() }
     }
 
     private fun directorClosing(director: VariationProfile): String = listOf(

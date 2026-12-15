@@ -153,7 +153,7 @@ def build_mp4_from_frames(frame_paths: List[str], output_path: str, fps: int = 2
                           width: int = 1280, height: int = 720) -> str:
     """Create a full-length, gently animated MP4 from one designed frame per scene."""
     if not frame_paths:
-        return output_path
+        raise RuntimeError("Cannot render a video without frames.")
     durations_ms = durations_ms or [5000] * len(frame_paths)
     cmd = [_ffmpeg_exe(), "-y"]
     for path in frame_paths:
@@ -189,11 +189,11 @@ def build_mp4_from_frames(frame_paths: List[str], output_path: str, fps: int = 2
 
 def render_project_mp4(project_id: str, job_id: str) -> str:
     """Full render pipeline: compile timeline → render frames → ffmpeg → MP4."""
-    from app.services.projects import get_timeline, set_project_status
+    from app.services.projects import get_timeline, project_has_scenario_approved, set_project_status
     tl = get_timeline(project_id)
-    if tl is None:
+    if tl is None or not tl.get("scenes") or not project_has_scenario_approved(project_id):
         set_project_status(project_id, "render_failed")
-        return ""
+        raise RuntimeError("An approved scenario and non-empty timeline are required for rendering.")
 
     tl_json = json.dumps(tl, ensure_ascii=False)
     fdir = frames_dir(project_id, job_id)

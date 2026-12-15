@@ -1,7 +1,16 @@
 package ir.darsnegar.ai.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +60,9 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +93,7 @@ import ir.darsnegar.ai.data.model.Scene
 import ir.darsnegar.ai.data.model.VisualKind
 import ir.darsnegar.ai.ui.EditorUiState
 import ir.darsnegar.ai.ui.EditorViewModel
+import ir.darsnegar.ai.voice.VoiceRecorder
 import ir.darsnegar.ai.ui.components.ElevatedCardContainer
 import ir.darsnegar.ai.ui.components.ExoVideoPlayer
 import ir.darsnegar.ai.ui.components.InfoBanner
@@ -203,6 +215,16 @@ private fun ScriptTab(state: EditorUiState, vm: EditorViewModel) {
     val scene = project.plan.scenes.getOrNull(state.selectedScene)
 
     SectionHeader("صحنه‌های سناریو", "برای ویرایش، هر صحنه را انتخاب کنید")
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        OutlinedButton(onClick = vm::regenerateVariation, modifier = Modifier.fillMaxWidth()) {
+            Text("🎲 تنوع تازه بساز — موشن‌گرافی و سبک جدید")
+        }
+        Text(
+            "متن صحنه‌هایی که ویرایش کرده‌اید حفظ می‌شود؛ فقط ترکیب موشن‌گرافی، سبک و گذارها از نو ساخته می‌شود.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     LazyRow(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -485,16 +507,108 @@ private fun PreviewTab(state: EditorUiState, vm: EditorViewModel) {
 @Composable
 private fun PronunciationTab(state: EditorUiState, vm: EditorViewModel) {
     val project = state.project ?: return
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val recorder = remember { VoiceRecorder() }
     var wrong by rememberSaveable { mutableStateOf("") }
     var correct by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf("scene") }
+    var recording by remember { mutableStateOf(false) }
+    var recordError by remember { mutableStateOf<String?>(null) }
+    var playingPath by remember { mutableStateOf<String?>(null) }
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            recorder.release()
+            player?.release()
+        }
+    }
+
+    fun togglePlay(path: String) {
+        if (playingPath == path) {
+            runCatching { player?.stop() }
+            player?.release()
+            player = null
+            playingPath = null
+            return
+        }
+        player?.release()
+        val mp = MediaPlayer()
+        try {
+            mp.setDataSource(path)
+            mp.prepare()
+            mp.setOnCompletionListener { playingPath = null }
+            mp.start()
+            player = mp
+            playingPath = path
+        } catch (e: Exception) {
+            mp.release()
+            recordError = "پخش ضبط ممکن نشد."
+        }
+    }
+
+    fun startOrStopRecording() {
+        if (recording) {
+            recorder.stop()
+            return
+        }
+        scope = "scene"
+        coroutineScope.launch {
+            recording = true
+            recordError = null
+            val scene = project.plan.scenes.getOrNull(state.selectedScene)
+            val dir = File(context.filesDir, "pronunciation").apply { mkdirs() }
+            val out = File(dir, "${UUID.randomUUID()}.wav")
+            val pcm = recorder.record(out, maxSeconds = 30)
+            recording = false
+            if (pcm != null && out.exists() && out.length() > 0) {
+                vm.addOverride(
+                    sceneIndex = state.selectedScene,
+                    wrong = wrong.ifBlank { scene?.narration?.take(80) ?: "تلفظ" },
+                    correct = correct.ifBlank { scene?.narration?.take(80) ?: "تلفظ صحیح" },
+                    scope = "scene",
+                    audioPath = out.absolutePath,
+                )
+                wrong = ""
+                correct = ""
+            } else {
+                out.delete()
+                recordError = "ضبط نشد؛ دسترسی میکروفون را بررسی کنید و دوباره تلاش کنید."
+            }
+        }
+    }
+
+    val recordPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) startOrStopRecording()
+        else recordError = "دسترسی میکروفون داده نشد؛ ضبط تلفظ ممکن نیست."
+    }
+    val onRecordClick: () -> Unit = {
+        if (recording ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            startOrStopRecording()
+        } else {
+            recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     InfoBanner(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        text = "اگر گوینده واژه‌ای را اشتباه می‌خواند، شکل درست آن را ثبت کنید. متن روایت صحنه به‌روزرسانی می‌شود و " +
-            "در ساخت ویدیو، همین شکل درست به موتور گفتار داده می‌شود. این اصلاح روی همان صحنه یا کل پروژه اعمال می‌شود.",
+        text = "دو راه دارید: شکل درست واژه را بنویسید تا گفتار دستگاه همان را بخواند، یا جملهٔ درست را با صدای خودتان ضبط کنید. " +
+            "در حالت ضبط، صدای ضبط‌شدهٔ شما در ساخت ویدیو جایگزین گفتار همان صحنه می‌شود و بقیهٔ ویدیو دست نمی‌خورد.",
         tone = BannerTone.INFO,
     )
+    recordError?.let { msg ->
+        InfoBanner(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            text = msg,
+            tone = BannerTone.WARN,
+        )
+    }
 
     SectionHeader("اصلاح تازه")
     ElevatedCardContainer(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -531,6 +645,26 @@ private fun PronunciationTab(state: EditorUiState, vm: EditorViewModel) {
                 }
             }
             Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onRecordClick,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    if (recording) Icons.Filled.Close else Icons.Filled.Mic,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (recording) "توقف ضبط و ثبت تلفظ" else "🎙 ضبط تلفظ صحیح با صدای من (همین صحنه)")
+            }
+            if (recording) {
+                Text(
+                    "حالا جملهٔ درست را بلند و واضح بخوانید… حداکثر ۳۰ ثانیه.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             Button(
                 onClick = {
                     vm.addOverride(state.selectedScene, wrong, correct, scope)
@@ -538,7 +672,7 @@ private fun PronunciationTab(state: EditorUiState, vm: EditorViewModel) {
                     correct = ""
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("ثبت و به‌روزرسانی صحنه") }
+            ) { Text("ثبت اصلاح متنی (بدون ضبط)") }
         }
     }
 
@@ -561,6 +695,19 @@ private fun PronunciationTab(state: EditorUiState, vm: EditorViewModel) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!override.audioPath.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Pill("🎙 ضبط معلم — در ویدیو جایگزین می‌شود", color = Teal)
+                    }
+                }
+                if (!override.audioPath.isNullOrBlank()) {
+                    IconButton(onClick = { togglePlay(override.audioPath!!) }) {
+                        Icon(
+                            if (playingPath == override.audioPath) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                            contentDescription = "پخش ضبط",
+                            tint = Teal,
+                        )
+                    }
                 }
                 IconButton(onClick = { vm.deleteOverride(override.id) }) {
                     Icon(Icons.Filled.Delete, contentDescription = "حذف اصلاح", tint = MaterialTheme.colorScheme.outline)

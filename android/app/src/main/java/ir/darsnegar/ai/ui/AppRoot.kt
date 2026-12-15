@@ -1,5 +1,12 @@
 package ir.darsnegar.ai.ui
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,7 +56,14 @@ import ir.darsnegar.ai.ui.screens.AboutScreen
 object Routes {
     const val ONBOARDING = "onboarding"
     const val DASHBOARD = "dashboard"
-    const val CREATE = "create"
+    const val CREATE = "create?bookId={bookId}&lessonId={lessonId}&mode={mode}"
+    fun create(bookId: String = "", lessonId: String = "", mode: String = ""): String {
+        val q = mutableListOf<String>()
+        if (bookId.isNotBlank()) q += "bookId=$bookId"
+        if (lessonId.isNotBlank()) q += "lessonId=$lessonId"
+        if (mode.isNotBlank()) q += "mode=$mode"
+        return if (q.isEmpty()) "create" else q.joinToString("&", prefix = "create?")
+    }
     const val PROJECTS = "projects"
     const val LIBRARY = "library"
     const val VOICE = "voice"
@@ -69,14 +83,14 @@ private data class BottomDestination(
     val icon: ImageVector,
 )
 
+// Five clear destinations only. Guide/About/Settings/Assets stay reachable
+// from the dashboard instead of crowding the bar with duplicate icons.
 private val bottomDestinations = listOf(
     BottomDestination(Routes.DASHBOARD, "خانه", Icons.Filled.Home),
     BottomDestination(Routes.PROJECTS, "پروژه‌ها", Icons.Filled.Movie),
-    BottomDestination(Routes.CREATE, "ساخت", Icons.Filled.AddCircle),
+    BottomDestination("create", "ساخت", Icons.Filled.AddCircle),
     BottomDestination(Routes.LIBRARY, "کتاب‌ها", Icons.AutoMirrored.Filled.MenuBook),
     BottomDestination(Routes.VOICE, "صدا", Icons.Filled.Mic),
-    BottomDestination(Routes.GUIDE, "راهنما", Icons.Filled.Info),
-    BottomDestination(Routes.ABOUT, "درباره", Icons.Filled.Info),
 )
 
 @Composable
@@ -98,7 +112,7 @@ fun AppRoot(container: AppContainer, mainViewModel: MainViewModel) {
         return
     }
 
-    val showBottomBar = currentRoute in bottomDestinations.map { it.route }
+    val showBottomBar = currentRoute in bottomDestinations.map { it.route } || currentRoute == Routes.CREATE
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -110,7 +124,8 @@ fun AppRoot(container: AppContainer, mainViewModel: MainViewModel) {
                 ) {
                     bottomDestinations.forEach { dest ->
                         NavigationBarItem(
-                            selected = currentRoute == dest.route,
+                            selected = currentRoute == dest.route ||
+                                (dest.route == "create" && currentRoute == Routes.CREATE),
                             onClick = {
                                 navController.navigate(dest.route) {
                                     popUpTo(navController.graph.findStartDestination().id) {
@@ -142,30 +157,58 @@ fun AppRoot(container: AppContainer, mainViewModel: MainViewModel) {
                 navController = navController,
                 startDestination = Routes.DASHBOARD,
                 modifier = Modifier.fillMaxSize(),
+                enterTransition = {
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 4 })
+                        as EnterTransition
+                },
+                exitTransition = {
+                    (fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { -it / 4 })
+                        as ExitTransition
+                },
+                popEnterTransition = {
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { -it / 4 })
+                        as EnterTransition
+                },
+                popExitTransition = {
+                    (fadeOut(tween(160)) + slideOutHorizontally(tween(160)) { it / 4 })
+                        as ExitTransition
+                },
             ) {
                 composable(Routes.DASHBOARD) {
                     DashboardScreen(
                         container = container,
                         mainViewModel = mainViewModel,
                         onOpenProjects = { navController.navigate(Routes.PROJECTS) },
-                        onCreate = { navController.navigate(Routes.CREATE) },
+                        onCreate = { navController.navigate(Routes.create()) },
+                        onCreateFromText = { navController.navigate(Routes.create(mode = "text")) },
                         onOpenLibrary = { navController.navigate(Routes.LIBRARY) },
                         onOpenVoice = { navController.navigate(Routes.VOICE) },
                         onOpenAssets = { navController.navigate(Routes.ASSETS) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenGuide = { navController.navigate(Routes.GUIDE) },
+                        onOpenAbout = { navController.navigate(Routes.ABOUT) },
                         onOpenProject = { id -> navController.navigate(Routes.editor(id)) },
                     )
                 }
-                composable(Routes.CREATE) {
+                composable(
+                    Routes.CREATE,
+                    arguments = listOf(
+                        navArgument("bookId") { type = NavType.StringType; nullable = true; defaultValue = "" },
+                        navArgument("lessonId") { type = NavType.StringType; nullable = true; defaultValue = "" },
+                        navArgument("mode") { type = NavType.StringType; nullable = true; defaultValue = "" },
+                    ),
+                ) { entry ->
                     CreateWizardScreen(
                         container = container,
                         onBack = { navController.popBackStack() },
                         onCreated = { id ->
                             navController.navigate(Routes.editor(id)) {
-                                popUpTo(Routes.CREATE) { inclusive = true }
+                                popUpTo(Routes.DASHBOARD)
                             }
                         },
+                        initialBookId = entry.arguments?.getString("bookId").orEmpty(),
+                        initialLessonId = entry.arguments?.getString("lessonId").orEmpty(),
+                        initialMode = entry.arguments?.getString("mode").orEmpty(),
                     )
                 }
                 composable(Routes.PROJECTS) {
@@ -197,7 +240,9 @@ fun AppRoot(container: AppContainer, mainViewModel: MainViewModel) {
                         bookId = bookId,
                         lessonId = lessonId,
                         onBack = { navController.popBackStack() },
-                        onCreateVideo = { navController.navigate(Routes.CREATE) },
+                        onCreateVideo = { bookId, lessonId ->
+                            navController.navigate(Routes.create(bookId, lessonId))
+                        },
                     )
                 }
                 composable(Routes.VOICE) {

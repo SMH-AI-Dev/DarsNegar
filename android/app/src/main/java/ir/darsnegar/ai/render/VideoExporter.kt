@@ -68,8 +68,11 @@ class VideoExporter(
         voice: VoiceInfo?,
         onProgress: (ExportProgress) -> Unit,
         isCancelled: () -> Boolean,
+        sceneAudioOverrides: Map<String, File> = emptyMap(),
     ): ExportResult = withContext(Dispatchers.Default) {
         require(project.plan.scenes.isNotEmpty()) { "سناریو هیچ صحنه‌ای ندارد." }
+        require(project.approved) { "سناریو باید تأیید شود." }
+        require(project.plan.scenes.all { it.durationSec.isFinite() && it.durationSec > 0f }) { "مدت صحنه نامعتبر است." }
         val workDir = File(context.cacheDir, "render-${UUID.randomUUID()}").apply { mkdirs() }
         val warnings = mutableListOf<String>()
         try {
@@ -88,9 +91,18 @@ class VideoExporter(
             var lastVoiceError: String? = null
             project.plan.scenes.forEachIndexed { index, scene ->
                 checkCancelled(isCancelled)
-                val estimated = scene.durationSec.coerceIn(3.5f, 30f)
+                val estimated = scene.durationSec
                 var pcm: ShortArray? = null
-                if (voice != null && voice.available && scene.narration.isNotBlank()) {
+                // Teacher-recorded pronunciation for this scene wins over TTS:
+                // only this scene's narration is replaced (localised rebuild).
+                val recorded = sceneAudioOverrides[scene.id]
+                if (recorded != null && recorded.exists()) {
+                    pcm = AudioDecoder.decodeToMono44100(recorded)
+                    if (pcm == null) {
+                        warnings += "ضبط تلفظ صحنهٔ ${index + 1} قابل خواندن نبود؛ گفتار دستگاه استفاده شد."
+                    }
+                }
+                if (pcm == null && voice != null && voice.available && scene.narration.isNotBlank()) {
                     onProgress(
                         ExportProgress(
                             0.02f + 0.20f * (index.toFloat() / totalScenes),
@@ -108,11 +120,11 @@ class VideoExporter(
                     } else {
                         lastVoiceError = tts.lastError ?: "ساخت گفتار ناموفق بود."
                     }
-                } else if (voice == null) {
+                } else if (voice == null && pcm == null) {
                     if (index == 0) warnings += "صدای گوینده انتخاب نشده است؛ ویدیو فقط با زیرنویس ساخته می‌شود."
                 }
                 val speechSec = pcm?.let { it.size.toFloat() / sampleRate } ?: 0f
-                val duration = max(estimated, speechSec + 0.45f).coerceAtMost(45f)
+                val duration = ceil(max(estimated, if (pcm == null) 0f else speechSec + 0.45f) * frameRate) / frameRate
                 val targetSamples = (duration * sampleRate).roundToInt()
                 val padded = ShortArray(targetSamples)
                 if (pcm != null) {
@@ -186,8 +198,8 @@ class VideoExporter(
 
             // ---------------- Publish / thumbnail ----------------
             onProgress(ExportProgress(0.96f, "ذخیره‌سازی", "نوشتن فایل در گالری"))
+            checkCancelled(isCancelled)
             val published = publish(finalTemp, project)
-            generateThumbnail(project, project.settings.aspect)
             onProgress(ExportProgress(1f, "پایان", published.first.name))
             ExportResult(
                 file = published.first,
@@ -209,10 +221,12 @@ class VideoExporter(
         val bitmap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         renderer.draw(
-            canvas, tw.toFloat(), th.toFloat(), scene, project.settings.style, 0.86f,
+            canvas, tw.toFloat(), th.toFloat(), scene, scene.sceneStyle ?: project.settings.style, 0.86f,
             aspect, captions = false, watermark = true, contextTitle = project.lessonTitle,
         )
         val dir = File(context.filesDir, "thumbnails").apply { mkdirs() }
+        // Deterministic name: regenerating a thumbnail overwrites the previous
+        // one instead of leaking a new orphaned file per call.
         val file = File(dir, "${project.id}.jpg")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
         bitmap.recycle()
@@ -243,6 +257,7 @@ class VideoExporter(
         val pixels = IntArray(width * height)
         var globalFrame = 0L
         val totalFrames = durations.sumOf { ceil(it * frameRate).toInt() }.coerceAtLeast(1)
+        var completed = false
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
@@ -253,8 +268,10 @@ class VideoExporter(
                 for (f in 0 until frames) {
                     bitmap.eraseColor(android.graphics.Color.BLACK)
                     val t = if (frames <= 1) 1f else f.toFloat() / (frames - 1).toFloat()
+                    coroutineContext.ensureActive()
                     renderer.draw(
-                        canvas, width.toFloat(), height.toFloat(), scene, project.settings.style,
+                        canvas, width.toFloat(), height.toFloat(), scene,
+                        scene.sceneStyle ?: project.settings.style,
                         t, project.settings.aspect, project.settings.captions,
                         project.settings.watermark, project.lessonTitle,
                     )
@@ -262,7 +279,7 @@ class VideoExporter(
                     val pts = globalFrame * 1_000_000L / frameRate
                     queueFrame(codec, pixels, width, height, pts)
                     globalFrame++
-                    drain(codec, muxer, info) { idx, started ->
+                    drain(codec, muxer, info, getTrack = { trackIndex }) { idx, started ->
                         if (started) trackIndex = idx
                         muxerStarted = started
                     }
@@ -276,6 +293,7 @@ class VideoExporter(
             while (System.currentTimeMillis() < deadline) {
                 if (!eosQueued) {
                     val inIndex = codec.dequeueInputBuffer(10_000)
+                coroutineContext.ensureActive()
                     if (inIndex >= 0) {
                         codec.queueInputBuffer(
                             inIndex, 0, 0,
@@ -308,7 +326,10 @@ class VideoExporter(
                         codec.releaseOutputBuffer(outIndex, false)
                     }
                 }
-                if (sawEos) break
+                if (sawEos) {
+                    completed = true
+                    break
+                }
             }
         } finally {
             runCatching { codec.stop() }
@@ -317,6 +338,7 @@ class VideoExporter(
             runCatching { muxer.release() }
             bitmap.recycle()
         }
+        check(completed && muxerStarted) { "رمزگذاری تصویر کامل نشد." }
     }
 
     private fun queueFrame(
@@ -428,6 +450,7 @@ class VideoExporter(
         codec: MediaCodec,
         muxer: MediaMuxer,
         info: MediaCodec.BufferInfo,
+        getTrack: () -> Int,
         onFormat: (Int, Boolean) -> Unit,
     ) {
         while (true) {
@@ -438,18 +461,19 @@ class VideoExporter(
                 muxer.start()
                 onFormat(track, true)
             } else if (outIndex >= 0) {
-                if (info.size > 0) {
+                val trackIndex = getTrack()
+                if (info.size > 0 && trackIndex >= 0) {
                     val buffer = codec.getOutputBuffer(outIndex) ?: continue
                     buffer.position(info.offset)
                     buffer.limit(info.offset + info.size)
-                    muxer.writeSampleData(0, buffer, info)
+                    muxer.writeSampleData(trackIndex, buffer, info)
                 }
                 codec.releaseOutputBuffer(outIndex, false)
             }
         }
     }
 
-    private fun encodeAudio(pcm: ShortArray, output: File) {
+    private suspend fun encodeAudio(pcm: ShortArray, output: File) {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 1).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
@@ -462,12 +486,19 @@ class VideoExporter(
         val info = MediaCodec.BufferInfo()
         var sampleOffset = 0
         val chunkSamples = 2048
+        var inputDeadline = System.currentTimeMillis() + 20_000
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
             while (sampleOffset < pcm.size) {
+                coroutineContext.ensureActive()
                 val inIndex = codec.dequeueInputBuffer(10_000)
-                if (inIndex < 0) continue
+                if (inIndex < 0) {
+                    drainAudio(codec, muxer, info, getTrack = { track }) { t, s -> track = t; started = s }
+                    check(System.currentTimeMillis() < inputDeadline) { "رمزگذار صدا پاسخ نداد." }
+                    continue
+                }
+                inputDeadline = System.currentTimeMillis() + 20_000
                 val input = codec.getInputBuffer(inIndex) ?: continue
                 val count = min(chunkSamples, pcm.size - sampleOffset)
                 input.clear()
@@ -478,17 +509,24 @@ class VideoExporter(
                 val pts = sampleOffset * 1_000_000L / sampleRate
                 codec.queueInputBuffer(inIndex, 0, count * 2, pts, 0)
                 sampleOffset += count
-                drainAudio(codec, muxer, info) { t, s ->
+                drainAudio(codec, muxer, info, getTrack = { track }) { t, s ->
                     track = t
                     started = s
                 }
             }
-            val eosIndex = codec.dequeueInputBuffer(10_000)
-            if (eosIndex >= 0) {
-                codec.queueInputBuffer(eosIndex, 0, 0, pcm.size * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            }
+            var eosQueued = false
             var eos = false
+            val deadline = System.currentTimeMillis() + 20_000
             while (!eos) {
+                coroutineContext.ensureActive()
+                check(System.currentTimeMillis() < deadline) { "رمزگذاری صدا کامل نشد." }
+                if (!eosQueued) {
+                    val eosIndex = codec.dequeueInputBuffer(10_000)
+                    if (eosIndex >= 0) {
+                        codec.queueInputBuffer(eosIndex, 0, 0, pcm.size * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        eosQueued = true
+                    }
+                }
                 val outIndex = codec.dequeueOutputBuffer(info, 10_000)
                 if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     if (!started) {
@@ -519,6 +557,7 @@ class VideoExporter(
         codec: MediaCodec,
         muxer: MediaMuxer,
         info: MediaCodec.BufferInfo,
+        getTrack: () -> Int,
         onFormat: (Int, Boolean) -> Unit,
     ) {
         while (true) {
@@ -529,18 +568,19 @@ class VideoExporter(
                 muxer.start()
                 onFormat(track, true)
             } else if (outIndex >= 0) {
-                if (info.size > 0) {
+                val trackIndex = getTrack()
+                if (info.size > 0 && trackIndex >= 0) {
                     val buffer = codec.getOutputBuffer(outIndex) ?: continue
                     buffer.position(info.offset)
                     buffer.limit(info.offset + info.size)
-                    muxer.writeSampleData(0, buffer, info)
+                    muxer.writeSampleData(trackIndex, buffer, info)
                 }
                 codec.releaseOutputBuffer(outIndex, false)
             }
         }
     }
 
-    private fun mux(video: File, audio: File, output: File) {
+    private suspend fun mux(video: File, audio: File, output: File) {
         val videoExtractor = MediaExtractor()
         val audioExtractor = MediaExtractor()
         val muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -562,6 +602,7 @@ class VideoExporter(
             var audioDone = false
             var guard = 0
             while ((!videoDone || !audioDone) && guard < 2_000_000) {
+                coroutineContext.ensureActive()
                 guard++
                 if (!videoDone) {
                     val size = videoExtractor.readSampleData(vBuffer, 0)
@@ -600,6 +641,13 @@ class VideoExporter(
     private fun publish(source: File, project: Project): Pair<File, Uri> {
         val safeTitle = project.title.replace(Regex("[\\\\/:*?\"<>|]"), "-").take(48).ifBlank { "DarsNegar" }
         val fileName = "$safeTitle-${System.currentTimeMillis()}.mp4"
+        val dir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir,
+            "DarsNegar",
+        ).apply { mkdirs() }
+        val file = File(dir, fileName)
+        source.copyTo(file, overwrite = false)
+        val localUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
@@ -615,17 +663,10 @@ class VideoExporter(
             } ?: throw IllegalStateException("نوشتن فایل ویدیو ممکن نشد.")
             values.clear()
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            return source to uri
+            check(resolver.update(uri, values, null, null) > 0) { "انتشار ویدیو در گالری کامل نشد." }
+            return file to uri
         }
-        val dir = File(
-            context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir,
-            "DarsNegar",
-        ).apply { mkdirs() }
-        val file = File(dir, fileName)
-        source.copyTo(file, overwrite = true)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        return file to uri
+        return file to localUri
     }
 
     private fun checkCancelled(isCancelled: () -> Boolean) {

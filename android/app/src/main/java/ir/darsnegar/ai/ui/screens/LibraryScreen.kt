@@ -226,7 +226,7 @@ fun LessonDetailScreen(
     bookId: String,
     lessonId: String,
     onBack: () -> Unit,
-    onCreateVideo: () -> Unit,
+    onCreateVideo: (String, String) -> Unit,
 ) {
     val book = remember(bookId) { container.catalog.findBook(bookId) }
     val lesson = remember(bookId, lessonId) { container.catalog.findLesson(bookId, lessonId) }
@@ -347,7 +347,7 @@ fun LessonDetailScreen(
 
         Spacer(Modifier.height(18.dp))
         Button(
-            onClick = onCreateVideo,
+            onClick = { onCreateVideo(book.id, lesson.id) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(52.dp),
         ) {
             Icon(Icons.Filled.Create, contentDescription = null, modifier = Modifier.size(18.dp))

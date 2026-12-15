@@ -165,22 +165,22 @@ async def get_scenario(project_id: str):
 @router.put("/projects/{project_id}/scenario")
 async def put_scenario(project_id: str, data: ScenarioUpdate):
     """Teacher edits + approves the scenario; on approval the timeline is built."""
-    _get_or_404(project_id)
+    p = _get_or_404(project_id)
     sc = project_service.get_scenario(project_id)
     model = sc.get("model", "") if sc else ""
     from app.core.models import Scenario
     scenario = Scenario(
         title=data.title or (sc or {}).get("title", ""),
-        grade=(sc or {}).get("grade", "5"),
-        subject=(sc or {}).get("subject", ""),
+        grade=p["grade"],
+        subject=p["subject"],
         scenes=data.scenes,
-        approved=True,
+        approved=data.approved,
         model=model,
     )
+    timeline = build_timeline(project_id, scenario.title, scenario) if scenario.approved else None
     project_service.set_scenario(project_id, scenario.model_dump())
-    timeline = build_timeline(project_id, scenario.title, scenario)
-    project_service.set_timeline(project_id, timeline)
-    project_service.set_project_status(project_id, "timeline_ready")
+    if timeline is not None:
+        project_service.set_timeline(project_id, timeline)
     return {"ok": True, "scenario": scenario.model_dump(), "timeline": timeline}
 
 
@@ -199,8 +199,9 @@ async def get_timeline(project_id: str):
 async def start_render(project_id: str):
     _get_or_404(project_id)
     tl = project_service.get_timeline(project_id)
-    if tl is None:
-        raise HTTPException(400, "No timeline. Approve scenario first.")
+    if (tl is None or not tl.get("scenes")
+            or not project_service.project_has_scenario_approved(project_id)):
+        raise HTTPException(400, "No approved scenario/timeline. Approve scenario first.")
 
     def _job(job_id: str):
         job_service.update_job(job_id, message="رندر فریم‌ها...")
@@ -244,7 +245,7 @@ async def export_project(project_id: str):
     """Download the editable project file (timeline JSON = source of truth)."""
     p = _get_or_404(project_id)
     path = project_dir(project_id) / "timeline.json"
-    if not path.exists():
+    if project_service.get_timeline(project_id) is None or not path.exists():
         raise HTTPException(404, "No timeline to export yet.")
     return FileResponse(str(path), media_type="application/json",
                         filename=f"{project_id}.darsstudio.json")

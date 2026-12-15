@@ -259,6 +259,7 @@ fun VoiceStudioScreen(
         }
         state.profiles.forEach { profile ->
             ElevatedCardContainer(modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+              Column {
                 Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -289,6 +290,17 @@ fun VoiceStudioScreen(
                         Icon(Icons.Filled.Delete, contentDescription = "حذف پروفایل", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
                     }
                 }
+                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    androidx.compose.material3.TextButton(onClick = { vm.previewProfile(profile.id) }) {
+                        Text("▶ پیش‌نمایش با این صدا")
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { vm.useAsDefaultVoice(ir.darsnegar.ai.domain.TeacherVoices.voiceId(profile.id)) },
+                    ) {
+                        Text("صدای پیش‌فرض ساخت ویدیو")
+                    }
+                }
+              }
             }
         }
 
@@ -335,8 +347,9 @@ fun VoiceStudioScreen(
         Spacer(Modifier.height(10.dp))
         InfoBanner(
             modifier = Modifier.padding(horizontal = 16.dp),
-            text = "شبیه‌سازی صدای معلم (Voice Cloning) در این نسخه پیاده‌سازی نشده است. ضبط نمونه، تحلیل کیفیت واقعی (اوج، RMS، نویز، اشباع) و آرشیو پروفایل انجام می‌شود؛ " +
-                "تولید گفتار با نمونهٔ ضبط‌شده نیازمند موتور TTS سازگار یا سرویس ابری است که در این نسخه موجود نیست.",
+            text = "پروفایل صدای معلم از نمونهٔ ضبط‌شده ساخته می‌شود: زیروبمی و سرعت گفتار نمونه تحلیل و همان تنظیمات روی گفتار فارسی دستگاه اعمال می‌شود، " +
+                "پس در ساخت ویدیو می‌توانید «صدای معلم: …» را انتخاب کنید. این تطبیق لحن است و کلون کامل صدا نیست؛ کلون واقعی نیازمند سرویس ابری است که در این نسخه موجود نیست. " +
+                "برای اصلاح تلفظ یک جمله، در ویرایشگر (زبانهٔ تلفظ) همان جمله را با صدای خودتان ضبط کنید تا ضبط شما جایگزین گفتار آن صحنه شود.",
             tone = BannerTone.INFO,
         )
     }
@@ -374,6 +387,10 @@ private fun VoiceCard(voice: VoiceInfo, selected: Boolean, onClick: () -> Unit) 
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (voice.id.startsWith("profile:")) {
+                    Spacer(Modifier.height(4.dp))
+                    Pill("صدای معلم — قابل انتخاب در ساخت ویدیو", color = Teal)
+                }
             }
             if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = Teal, modifier = Modifier.size(18.dp))
         }

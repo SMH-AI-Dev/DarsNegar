@@ -18,11 +18,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.School
@@ -76,7 +76,7 @@ fun GuideScreen(
 
         SectionHeader("۲. کتابخانهٔ درس‌ها", "انتخاب کتاب و درس")
         SectionCard(
-            icon = Icons.Filled.LibraryBooks,
+            icon = Icons.AutoMirrored.Filled.LibraryBooks,
             tint = Teal,
             title = "کتابخانه",
             text = "با کلیک روی هر کتاب و فصل، وارد جزئیات درس می‌شوید: هدف‌ها، مفاهیم، اشتباهات رایج، مثال‌ها و سؤال‌های ارزشیابی. از همین‌جا «ساخت ویدیو» را شروع می‌کنید.",
