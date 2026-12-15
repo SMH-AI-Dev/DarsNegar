@@ -135,9 +135,10 @@ fun StoryboardPlayer(
         }
     }
 
+    val current = scenes[index.coerceIn(0, scenes.lastIndex)]
     SceneCanvas(
-        scene = scenes[index.coerceIn(0, scenes.lastIndex)],
-        style = style,
+        scene = current,
+        style = current.sceneStyle ?: style,
         aspect = aspect,
         progress = if (playing) progress else 0.72f,
         captions = captions,

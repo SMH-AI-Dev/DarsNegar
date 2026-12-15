@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -140,12 +141,16 @@ fun OnboardingScreen(
             Text("کلاس دورهٔ تحصیلی", style = MaterialTheme.typography.labelLarge, color = Cloud)
             Box(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
-                    value = grade.toString(),
+                    value = "پایهٔ ${ir.darsnegar.ai.data.repo.gradeWord(grade)}",
                     onValueChange = { },
                     readOnly = true,
                     label = { Text("کلاس دورهٔ تحصیلی") },
-                    trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        IconButton(onClick = { classMenuOpen = true }) {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "انتخاب کلاس")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().clickable { classMenuOpen = true },
                 )
                 DropdownMenu(
                     expanded = classMenuOpen,
@@ -153,7 +158,7 @@ fun OnboardingScreen(
                 ) {
                     listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12).forEach { level ->
                         DropdownMenuItem(
-                            text = { Text("کلاس ${level}") },
+                            text = { Text("پایهٔ ${ir.darsnegar.ai.data.repo.gradeWord(level)}") },
                             onClick = { grade = level; classMenuOpen = false },
                         )
                     }
@@ -180,6 +185,16 @@ fun OnboardingScreen(
                 modifier = Modifier.fillMaxWidth().height(54.dp),
             ) {
                 Text("شروع کار با درس‌نگار", fontWeight = FontWeight.Bold)
+            }
+            if (name.trim().length < 2) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "برای شروع، نام و نام خانوادگی را وارد کنید (حداقل ۲ حرف).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Amber,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             Spacer(Modifier.height(10.dp))

@@ -16,6 +16,8 @@ import ir.darsnegar.ai.data.model.VoiceInfo
 import ir.darsnegar.ai.domain.AssessmentItem
 import ir.darsnegar.ai.data.model.edited
 import ir.darsnegar.ai.data.model.scaledScenes
+import ir.darsnegar.ai.domain.TeacherVoices
+import ir.darsnegar.ai.domain.VariationEngine
 import ir.darsnegar.ai.domain.VoiceCatalog
 import ir.darsnegar.ai.render.ExportProgress
 import kotlinx.coroutines.Job
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -97,12 +100,72 @@ class EditorViewModel(
             val ready = container.tts.ensureReady()
             val persian = ready && container.tts.persianAvailable
             val system = if (persian) VoiceCatalog.systemVoices(container.tts.systemVoices, true) else emptyList()
-            val chosen = system.firstOrNull { it.id == preferred }
+            val profiles = runCatching { container.voices.profiles.first() }
+                .getOrDefault(emptyList())
+            val all = system + profiles.map { TeacherVoices.voiceFor(it) }
+            val chosen = all.firstOrNull { it.id == preferred }
             _state.value = _state.value.copy(
-                voices = system,
+                voices = all,
                 voiceId = chosen?.id ?: "",
                 persianAvailable = persian,
             )
+        }
+    }
+
+    /**
+     * Re-rolls the motion/variation for this project with a fresh seed while
+     * preserving the teacher's edited scene texts. Per-scene style, transition
+     * and (for generic visuals) the visual kind all change, and the opening
+     * hook is regenerated — so rebuilding never yields the identical video.
+     */
+    fun regenerateVariation() {
+        val project = _state.value.project ?: return
+        if (_state.value.exporting || _state.value.saving) return
+        viewModelScope.launch {
+            try {
+                val seed = container.settings.nextVariationSeed()
+                val avoid = runCatching { container.settings.lastVariationSignature.first() }
+                    .getOrDefault("")
+                val teacherName = runCatching { container.settings.teacherProfile.first().name }
+                    .getOrDefault("")
+                val variation = VariationEngine.build(
+                    seed = seed, lessonKey = project.lessonId, lessonTitle = project.lessonTitle,
+                    teacherName = teacherName, avoidSignature = avoid.ifBlank { null },
+                )
+                val visualPool = listOf(
+                    VisualKind.CONCEPT, VisualKind.STEPS, VisualKind.DIAGRAM,
+                    VisualKind.GENERIC, VisualKind.VOCAB, VisualKind.SUMMARY,
+                ).shuffled(kotlin.random.Random(seed))
+                var genericIndex = 0
+                val newScenes = project.plan.scenes.mapIndexed { index, scene ->
+                    val visual = if (scene.visual == VisualKind.CONCEPT || scene.visual == VisualKind.GENERIC) {
+                        visualPool[genericIndex++ % visualPool.size]
+                    } else scene.visual
+                    scene.copy(
+                        sceneStyle = variation.styleFor(index),
+                        transition = variation.transitionFor(index),
+                        visual = visual,
+                        narration = if (index == 0 && scene.visual == VisualKind.TITLE) variation.greeting
+                        else scene.narration,
+                    )
+                }
+                container.settings.setLastVariationSignature(variation.signature)
+                _state.value = _state.value.copy(
+                    project = project.edited(
+                        plan = project.plan.copy(
+                            scenes = newScenes,
+                            engineNote = project.plan.engineNote +
+                                "\nتنوع تازه (موشن‌گرافی جدید): ${variation.signature}",
+                        ),
+                    ),
+                    message = "ترکیب تازه‌ای از موشن‌گرافی و سبک ساخته شد. متن صحنه‌ها حفظ شده است؛ پیش‌نمایش را ببینید و دوباره تأیید کنید.",
+                    error = null,
+                )
+                save(false)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _state.value = _state.value.copy(error = e.message ?: "ساخت تنوع تازه ناموفق بود.")
+            }
         }
     }
 
@@ -261,8 +324,12 @@ class EditorViewModel(
         viewModelScope.launch {
             try {
                 val saved = persist() ?: return@launch
-                _state.value = _state.value.copy(message = if (saved.approved) "پروژه تأیید شد." else "تأیید پروژه برداشته شد.", error = null)
-                if (saved.approved && _state.value.project == saved) export()
+                _state.value = _state.value.copy(
+                    message = if (saved.approved)
+                        "پروژه تأیید شد. حالا به زبانهٔ «خروجی» بروید و «ساخت MP4» را بزنید."
+                    else "تأیید پروژه برداشته شد.",
+                    error = null,
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (_state.value.project == updated) _state.value = _state.value.copy(project = project)
@@ -271,7 +338,13 @@ class EditorViewModel(
         }
     }
 
-    fun addOverride(sceneIndex: Int, wrong: String, correct: String, scope: String) {
+    fun addOverride(
+        sceneIndex: Int,
+        wrong: String,
+        correct: String,
+        scope: String,
+        audioPath: String? = null,
+    ) {
         if (wrong.isBlank() || correct.isBlank()) {
             _state.value = _state.value.copy(error = "هر دو عبارت اشتباه و درست را وارد کنید.")
             return
@@ -287,7 +360,7 @@ class EditorViewModel(
                     originalText = wrong,
                     replacementText = correct,
                     scope = scope,
-                    audioPath = null,
+                    audioPath = audioPath,
                     approved = true,
                     createdAt = System.currentTimeMillis(),
                 )
@@ -295,11 +368,19 @@ class EditorViewModel(
             val current = _state.value.project ?: return@launch
             _state.value = _state.value.copy(project = current.copy(approved = false, updatedAt = System.currentTimeMillis()))
             save(false)
-            _state.value = _state.value.copy(message = "اصلاح تلفظ ثبت شد و در ساخت ویدیو اعمال می‌شود.")
+            _state.value = _state.value.copy(
+                message = if (audioPath != null)
+                    "تلفظ ضبط‌شده ثبت شد؛ در ساخت ویدیو، صدای همین صحنه با ضبط شما جایگزین می‌شود."
+                else "اصلاح تلفظ ثبت شد و در ساخت ویدیو اعمال می‌شود.",
+            )
         }
     }
 
-    fun deleteOverride(id: String) = viewModelScope.launch { container.overrides.delete(id) }
+    fun deleteOverride(id: String) = viewModelScope.launch {
+        val entity = _state.value.overrides.firstOrNull { it.id == id }
+        container.overrides.delete(id)
+        entity?.audioPath?.let { path -> runCatching { java.io.File(path).delete() } }
+    }
 
     fun generateAssessment() {
         val project = _state.value.project ?: return
@@ -344,6 +425,12 @@ class EditorViewModel(
                     voiceId = voice?.id ?: "",
                     voiceName = voice?.name ?: "بدون گوینده",
                 )
+                // Teacher-recorded pronunciation for a scene replaces that
+                // scene's synthesised narration in the render (scene scope only).
+                val sceneAudioOverrides = _state.value.overrides
+                    .filter { it.approved && !it.audioPath.isNullOrBlank() && it.scope != "global" }
+                    .associate { it.sceneId to java.io.File(it.audioPath!!) }
+                    .filterValues { it.exists() && it.length() > 0 }
                 val result = container.exporter.export(
                     project = effective,
                     voice = voice,
@@ -351,6 +438,7 @@ class EditorViewModel(
                         _state.value = _state.value.copy(exportProgress = progress)
                     },
                     isCancelled = { cancelFlag.get() },
+                    sceneAudioOverrides = sceneAudioOverrides,
                 )
                 val info = RenderInfo(
                     id = UUID.randomUUID().toString(),

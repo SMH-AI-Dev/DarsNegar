@@ -73,8 +73,13 @@ fun CreateWizardScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onCreated: (String) -> Unit,
+    initialBookId: String = "",
+    initialLessonId: String = "",
+    initialMode: String = "",
 ) {
-    val vm: CreateViewModel = viewModel(factory = CreateViewModel.factory(container))
+    val vm: CreateViewModel = viewModel(
+        factory = CreateViewModel.factory(container, initialBookId, initialLessonId, initialMode),
+    )
     val state by vm.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.createdId) {
@@ -191,7 +196,92 @@ private fun StepIndicator(step: Int) {
 }
 
 @Composable
+private fun StepCustomText(state: ir.darsnegar.ai.ui.CreateUiState, vm: CreateViewModel) {
+    SectionHeader("عنوان ویدیو (اختیاری)")
+    OutlinedTextField(
+        value = state.customTitle,
+        onValueChange = vm::setCustomTitle,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        singleLine = true,
+        placeholder = { Text("مثلاً: درس کسرها — تمرین کلاسی") },
+        shape = RoundedCornerShape(16.dp),
+    )
+    SectionHeader("متن درس را اینجا بنویسید یا جای‌گذاری کنید", "متن شما کلمه‌به‌کلمه در صحنه‌ها می‌ماند؛ پاراگراف‌های جدا، صحنه‌های جدا می‌شوند")
+    OutlinedTextField(
+        value = state.customText,
+        onValueChange = vm::setCustomText,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        minLines = 8,
+        maxLines = 14,
+        placeholder = {
+            Text(
+                "متن کامل درس را بنویسید…\n\nهر پاراگراف یک صحنه می‌شود. " +
+                    "بعد از ساخت، همهٔ صحنه‌ها در ویرایشگر قابل تغییرند."
+            )
+        },
+        shape = RoundedCornerShape(16.dp),
+    )
+    Text(
+        "${state.customText.trim().length} نویسه",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+    )
+    SectionHeader("سبک انیمیشن")
+    LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(AnimationStyle.entries) { style ->
+            val selected = state.style == style
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) Teal.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .clickable { vm.setStyle(style) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    style.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (selected) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    InfoBanner(
+        modifier = Modifier.padding(horizontal = 20.dp),
+        text = "در هر بار ساخت، ترتیب ویدیو و موشن‌گرافی‌ها با یک ترکیب تازه ساخته می‌شود تا دو ویدیو از یک متن، شبیه هم نباشند.",
+        tone = BannerTone.INFO,
+    )
+}
+
+@Composable
 private fun StepBook(state: ir.darsnegar.ai.ui.CreateUiState, vm: CreateViewModel) {
+    SectionHeader("ویدیو را از کجا بسازیم؟", "متن خودتان یا کتاب درسی — هر کدام را خواستید انتخاب کنید")
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OptionChip(
+            title = "📖 از کتاب درسی",
+            selected = state.mode == "book",
+            onClick = { vm.setMode("book") },
+            modifier = Modifier.weight(1f),
+        )
+        OptionChip(
+            title = "✍️ از متن من",
+            selected = state.mode == "text",
+            onClick = { vm.setMode("text") },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    if (state.mode == "text") {
+        StepCustomText(state, vm)
+        return
+    }
     InfoBanner(
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
         text = "کتاب‌های زیر نمونهٔ همراه برنامه هستند. برای هر کتاب چند درس نمونه با هدف، مفهوم و سؤال آماده شده است.",
@@ -415,12 +505,19 @@ private fun StepExport(state: ir.darsnegar.ai.ui.CreateUiState, vm: CreateViewMo
     SectionHeader("پیش‌نمایش تنظیمات")
     ElevatedCardContainer(modifier = Modifier.padding(horizontal = 20.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SummaryRow("کتاب", state.book?.title ?: "-")
-            SummaryRow("درس", state.lesson?.title ?: "-")
+            if (state.mode == "text") {
+                SummaryRow("منبع", "متن واردشده توسط معلم")
+                SummaryRow("عنوان", state.customTitle.ifBlank { "درس من" })
+            } else {
+                SummaryRow("کتاب", state.book?.title ?: "-")
+                SummaryRow("درس", state.lesson?.title ?: "-")
+            }
             SummaryRow("سبک", state.style.label)
             SummaryRow("خروجی", "${state.aspect.label} • ${state.resolution.label}")
             SummaryRow("گوینده", state.voices.firstOrNull { it.id == state.voiceId }?.name ?: "بدون گوینده (فقط زیرنویس)")
-            val estimate = state.lesson?.let { lesson ->
+            val estimate = if (state.mode == "text") {
+                estimateNarrationSeconds(state.customText) + 14f
+            } else state.lesson?.let { lesson ->
                 6.5f + lesson.contentBlocks.filter { it.id in state.selectedBlockIds }
                     .sumOf { estimateNarrationSeconds(it.text).toDouble() }.toFloat() +
                     lesson.concepts.size * 2.5f + 12f
@@ -455,7 +552,8 @@ private fun VoiceOption(voice: VoiceInfo, selected: Boolean, onClick: () -> Unit
             Column(modifier = Modifier.weight(1f)) {
                 Text(voice.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "${voice.style} • ${voice.model}",
+                    if (voice.id.startsWith("profile:")) "صدای معلم • تنظیم‌شده از نمونهٔ ضبط‌شده"
+                    else "${voice.style} • ${voice.model}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -483,7 +581,11 @@ private fun LockedVoice(voice: VoiceInfo) {
         }
         Spacer(Modifier.height(3.dp))
         Text(
-            voice.style,
+            "${when (voice.gender) {
+                ir.darsnegar.ai.data.model.VoiceGender.FEMALE -> "زنانه"
+                ir.darsnegar.ai.data.model.VoiceGender.MALE -> "مردانه"
+                else -> "نامشخص"
+            }} • ${voice.style}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

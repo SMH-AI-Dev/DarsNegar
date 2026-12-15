@@ -64,14 +64,25 @@ class TtsEngine(context: Context) {
     fun isReady(): Boolean = configured && !closed
 
     private fun applyVoice(voice: VoiceInfo?): Boolean {
-        val match = systemVoices.firstOrNull { it.name == voice?.systemVoiceName }
-        if (!persianAvailable || voice?.available != true || match == null) {
+        if (!persianAvailable || voice?.available != true) {
             lastError = "صدای فارسی انتخاب‌شده در دسترس نیست."
             return false
         }
-        if (engine.setVoice(match) != TextToSpeech.SUCCESS) {
-            lastError = "انتخاب صدای دستگاه ناموفق بود."
-            return false
+        // Named system voices are selected explicitly. Teacher-profile voices
+        // (and the device-default Persian voice) have no system voice name:
+        // they run on the default Persian engine voice with the profile's
+        // analysed pitch/rate. Previously these always failed here.
+        val named = voice.systemVoiceName
+        if (named != null) {
+            val match = systemVoices.firstOrNull { it.name == named }
+            if (match == null) {
+                lastError = "صدای فارسی انتخاب‌شده در دسترس نیست."
+                return false
+            }
+            if (engine.setVoice(match) != TextToSpeech.SUCCESS) {
+                lastError = "انتخاب صدای دستگاه ناموفق بود."
+                return false
+            }
         }
         engine.setSpeechRate(voice.rate.coerceIn(0.5f, 2f))
         engine.setPitch(voice.pitch.coerceIn(0.5f, 2f))

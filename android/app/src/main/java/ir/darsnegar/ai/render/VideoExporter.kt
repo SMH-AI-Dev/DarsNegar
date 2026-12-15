@@ -68,6 +68,7 @@ class VideoExporter(
         voice: VoiceInfo?,
         onProgress: (ExportProgress) -> Unit,
         isCancelled: () -> Boolean,
+        sceneAudioOverrides: Map<String, File> = emptyMap(),
     ): ExportResult = withContext(Dispatchers.Default) {
         require(project.plan.scenes.isNotEmpty()) { "سناریو هیچ صحنه‌ای ندارد." }
         require(project.approved) { "سناریو باید تأیید شود." }
@@ -92,7 +93,16 @@ class VideoExporter(
                 checkCancelled(isCancelled)
                 val estimated = scene.durationSec
                 var pcm: ShortArray? = null
-                if (voice != null && voice.available && scene.narration.isNotBlank()) {
+                // Teacher-recorded pronunciation for this scene wins over TTS:
+                // only this scene's narration is replaced (localised rebuild).
+                val recorded = sceneAudioOverrides[scene.id]
+                if (recorded != null && recorded.exists()) {
+                    pcm = AudioDecoder.decodeToMono44100(recorded)
+                    if (pcm == null) {
+                        warnings += "ضبط تلفظ صحنهٔ ${index + 1} قابل خواندن نبود؛ گفتار دستگاه استفاده شد."
+                    }
+                }
+                if (pcm == null && voice != null && voice.available && scene.narration.isNotBlank()) {
                     onProgress(
                         ExportProgress(
                             0.02f + 0.20f * (index.toFloat() / totalScenes),
@@ -110,7 +120,7 @@ class VideoExporter(
                     } else {
                         lastVoiceError = tts.lastError ?: "ساخت گفتار ناموفق بود."
                     }
-                } else if (voice == null) {
+                } else if (voice == null && pcm == null) {
                     if (index == 0) warnings += "صدای گوینده انتخاب نشده است؛ ویدیو فقط با زیرنویس ساخته می‌شود."
                 }
                 val speechSec = pcm?.let { it.size.toFloat() / sampleRate } ?: 0f
@@ -211,7 +221,7 @@ class VideoExporter(
         val bitmap = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         renderer.draw(
-            canvas, tw.toFloat(), th.toFloat(), scene, project.settings.style, 0.86f,
+            canvas, tw.toFloat(), th.toFloat(), scene, scene.sceneStyle ?: project.settings.style, 0.86f,
             aspect, captions = false, watermark = true, contextTitle = project.lessonTitle,
         )
         val dir = File(context.filesDir, "thumbnails").apply { mkdirs() }
@@ -260,7 +270,8 @@ class VideoExporter(
                     val t = if (frames <= 1) 1f else f.toFloat() / (frames - 1).toFloat()
                     coroutineContext.ensureActive()
                     renderer.draw(
-                        canvas, width.toFloat(), height.toFloat(), scene, project.settings.style,
+                        canvas, width.toFloat(), height.toFloat(), scene,
+                        scene.sceneStyle ?: project.settings.style,
                         t, project.settings.aspect, project.settings.captions,
                         project.settings.watermark, project.lessonTitle,
                     )

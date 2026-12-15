@@ -2,6 +2,21 @@
 
 تاریخ بررسی: 2026-12-15 · برنچ: `fix/app-audit-apk` · نسخه: Android `1.2.1` (versionCode 4)
 
+## Addendum 1.4.0 — 2026-12-15 (`fix/app-audit-apk`, versionCode 5)
+
+### Why 1.2.1 would not install over the previous version
+
+Android only allows an in-place update when the new APK is signed with the **same certificate** as the installed app. 1.2.1 was signed with a newly generated key because the original release keystore could not be located during that build, so the system reported that the current app must be deleted first. The original DarsNegar release keystore (PKCS12, used for 1.2.0 and the sibling 1.3.0 build; certificate SHA-256 `076984d6…bac26819`) was subsequently found in the maintainer's local signing folder outside this repo. 1.4.0 is signed with that original key and versionCode 5 > 4, so it installs over 1.2.0/1.3.0 directly. Only users who installed 1.2.1 (wrong/new key) must uninstall that single build once.
+
+### User-reported issues addressed in 1.4.0
+
+- **Empty library / confusing onboarding:** catalog grades are Persian words («پنجم») but the profile stored an Int (5), so `booksForGrade(5)` matched nothing; the onboarding grade dropdown could never be opened. Both fixed.
+- **No free-text creation:** the wizard only built videos from bundled sample lessons. A "from my text" mode now turns teacher-entered text into verbatim editable scenes. Coming from a library lesson now prefills the wizard.
+- **Identical videos every time:** the app always used the fixed lesson-hash seed, per-scene styles were never assigned/rendered and transitions were never consumed. Every build now takes a fresh seed and avoids the previous signature; the editor gained a "تنوع تازه بساز" re-roll that preserves edited texts; the renderer implements fade/slide/zoom/wipe/rotate/blur entry transitions and style-specific decoration.
+- **Teacher voice unusable:** profiles could be recorded but no code ever turned them into selectable voices, and profile/device-default voices were rejected by `TtsEngine`. Profiles (pitch/tempo tuned from the sample) are now selectable in the wizard/editor/Voice Studio with preview and "use as default". This is delivery tuning, not generative cloning — the 10 female + 10 male cloud voices remain honestly unavailable until a provider is connected.
+- **Pronunciation by recording:** overrides only respelled text. The editor now records the teacher reading the correct sentence and the exporter splices that recording in place of that scene's synthesised narration (localised rebuild; playback/delete included).
+- **Confusing UI:** bottom bar reduced from 7 to 5 destinations (Guide/About/Settings/Assets via Home quick actions), animated NavHost transitions, direct "from my text" entry on Home, and approval no longer auto-starts rendering (the teacher explicitly builds MP4 from the Export tab).
+
 ## اشکالات پیدا و رفع‌شده در این نسخه
 
 ### Android

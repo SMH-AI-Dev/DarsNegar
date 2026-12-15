@@ -75,11 +75,13 @@ fun DashboardScreen(
     mainViewModel: MainViewModel,
     onOpenProjects: () -> Unit,
     onCreate: () -> Unit,
+    onCreateFromText: () -> Unit = onCreate,
     onOpenLibrary: () -> Unit,
     onOpenVoice: () -> Unit,
     onOpenAssets: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     onOpenProject: (String) -> Unit,
 ) {
     val profile by mainViewModel.profile.collectAsStateWithLifecycle()
@@ -153,7 +155,14 @@ fun DashboardScreen(
                             Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("ساخت ویدیوی جدید", fontWeight = FontWeight.Bold)
+                                Text("ساخت ویدیو از کتاب درسی", fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = onCreateFromText,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("✍️ ساخت ویدیو از متن من", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -202,6 +211,8 @@ fun DashboardScreen(
             QuickAction("استودیوی صدا", Icons.Filled.Mic, Amber, onOpenVoice)
             QuickAction("ویدیوهای من", Icons.Filled.Movie, Color(0xFF9C8CFF), onOpenAssets)
             QuickAction("راهنما", Icons.Filled.Info, Color(0xFF4FC3F7), onOpenGuide)
+            QuickAction("درباره", Icons.Filled.AutoAwesome, Color(0xFFFFB07A), onOpenAbout)
+            QuickAction("تنظیمات", Icons.Filled.Settings, Color(0xFF90A4AE), onOpenSettings)
         }
 
         // ------------------------------ Recent projects ------------------------------
@@ -268,8 +279,9 @@ fun DashboardScreen(
         InfoBanner(
             modifier = Modifier.padding(horizontal = 20.dp),
             text = "نکتهٔ صداقت: کتابخانه و درس‌های همراه برنامه نمونهٔ آموزشی‌اند و ادعای متن رسمی کتاب درسی را ندارند. " +
-                "همچنین در این نسخه فقط صداهای فارسی واقعاً نصب‌شده روی دستگاه قابل پخش هستند؛ صداهای ابری تا زمان اتصال سرویس، غیرفعال نمایش داده می‌شوند. " +
-                "شبیه‌سازی صدای معلم (Cloning) در این نسخه انجام نمی‌شود؛ ضبط نمونه برای پروفایل و تحلیل کیفیت است.",
+                "فقط صداهای فارسی واقعاً نصب‌شده روی دستگاه قابل پخش‌اند؛ صداهای ابری ۱۰ زنانه و ۱۰ مردانه تا زمان اتصال سرویس، غیرفعال نمایش داده می‌شوند. " +
+                "پروفایل صدای معلم با ضبط نمونه ساخته می‌شود و خوانش گفتار دستگاه با زیروبمی و سرعت نمونهٔ شما تنظیم می‌شود — این تطبیق لحن است، نه کلون کامل صدا. " +
+                "در اصلاح تلفظ می‌توانید جملهٔ درست را با صدای خودتان ضبط کنید تا همان ضبط در ویدیو جایگزین شود.",
             tone = BannerTone.WARN,
             onClick = onOpenGuide,
         )

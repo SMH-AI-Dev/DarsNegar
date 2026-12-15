@@ -32,4 +32,6 @@ android/*.iml
 .local-agent/
 android/*.jks
 android/*.keystore
+android/*.p12
+*.p12
 android/signing.properties

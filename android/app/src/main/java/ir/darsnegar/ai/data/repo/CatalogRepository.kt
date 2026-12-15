@@ -19,7 +19,7 @@ class CatalogRepository(private val context: Context) {
 
     fun books() = catalog.books
 
-    fun booksForGrade(grade: Int): List<Book> = catalog.books.filter { it.grade == grade.toString() }
+    fun booksForGrade(grade: Int): List<Book> = catalog.books.filter { gradeMatches(it.grade, grade) }
 
     /** Writes a bundled sample book into the app-private storage as a local download. */
     suspend fun downloadBook(bookId: String): String? {
@@ -86,6 +86,31 @@ class CatalogRepository(private val context: Context) {
         return results.sortedByDescending { it.score }.take(limit)
     }
 }
+
+/** Persian ordinal word for a school grade (1..12); falls back to the number. */
+fun gradeWord(grade: Int): String = when (grade) {
+    1 -> "اول"
+    2 -> "دوم"
+    3 -> "سوم"
+    4 -> "چهارم"
+    5 -> "پنجم"
+    6 -> "ششم"
+    7 -> "هفتم"
+    8 -> "هشتم"
+    9 -> "نهم"
+    10 -> "دهم"
+    11 -> "یازدهم"
+    12 -> "دوازدهم"
+    else -> grade.toString()
+}
+
+/**
+ * Catalog grades are stored as Persian words ("پنجم") while the teacher
+ * profile stores an Int (5). Match either representation so the library is
+ * never silently empty for a valid grade.
+ */
+fun gradeMatches(bookGrade: String, grade: Int): Boolean =
+    bookGrade == gradeWord(grade) || bookGrade == grade.toString() || bookGrade == "پایه ${gradeWord(grade)}"
 
 data class LessonMatch(
     val book: Book,
