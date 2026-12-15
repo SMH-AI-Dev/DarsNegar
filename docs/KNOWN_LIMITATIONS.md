@@ -9,7 +9,7 @@
 - Android TTS depends on Persian voices installed on the device. The catalog of target cloud voices remains unavailable until provider integration.
 - Teacher sample analysis is voice delivery tuning for installed TTS, not voice cloning. Ownership verification and deletion/audit services do not exist.
 - Pronunciation override storage/editor does not yet provide word-level timestamps and localized audio regeneration.
-- The Android Room schema has no explicit migration and currently uses a destructive fallback.
+- The Android Room schema (v1) has no explicit migration yet. The destructive fallback was removed in 1.2.1 so a future schema change fails fast instead of silently wiping projects; add a real migration before bumping the schema version.
 - Backend API has no authentication, TLS, role controls or LAN authorization. Do not expose it to an untrusted network.
 - The current signed release APK uses a local keystore excluded from Git; secure backup of that keystore is the maintainer's responsibility.
 - Android emulator/physical device interaction and app install/playback have not been verified in this environment.

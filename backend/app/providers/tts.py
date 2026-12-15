@@ -23,7 +23,7 @@ class LocalTTSProvider:
                           "videos render with on-screen text until then.",
             }
         return {
-            "state": "available",
+            "state": "unavailable",
             "engine": "piper",
             "piper_path": piper,
             "voice_dir": self.voice_dir or None,

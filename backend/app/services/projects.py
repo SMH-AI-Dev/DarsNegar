@@ -106,7 +106,13 @@ def init_project_storage(project_id: str) -> None:
 
 
 def set_source_text(project_id: str, text: str) -> Path:
-    return write_source_text(project_id, text)
+    path = write_source_text(project_id, text)
+    execute(
+        "UPDATE projects SET source_text = ?, scenario_json = NULL, timeline_json = NULL,"
+        " status = ?, updated_at = ? WHERE id = ?",
+        (text, "content_ready", _now(), project_id),
+    )
+    return path
 
 
 def get_source_text(project_id: str) -> str:
@@ -117,7 +123,7 @@ def set_scenario(project_id: str, scenario: dict) -> Path:
     """Persist the scenario JSON and mark project status."""
     path = write_json_file(project_id, "scenario.json", scenario)
     execute(
-        "UPDATE projects SET status = ?, scenario_json = ?, updated_at = ?"
+        "UPDATE projects SET status = ?, scenario_json = ?, timeline_json = NULL, updated_at = ?"
         " WHERE id = ?",
         ("scenario_pending", json.dumps(scenario, ensure_ascii=False), _now(), project_id),
     )

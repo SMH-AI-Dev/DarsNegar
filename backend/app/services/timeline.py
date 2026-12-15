@@ -25,6 +25,8 @@ def validate_timeline(tl: dict) -> None:
 
 def build_timeline(project_id: str, title: str, scenario: Scenario) -> dict:
     """Build a schema-valid Timeline JSON from an approved scenario."""
+    if not scenario.approved:
+        raise ValueError("Scenario must be approved before building a timeline.")
     tracks = [
         {"track_id": "track-video", "kind": "video", "name": "ویدیو اصلی"},
         {"track_id": "track-audio", "kind": "audio", "name": "صدا و narration"},

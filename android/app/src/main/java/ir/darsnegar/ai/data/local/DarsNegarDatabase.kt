@@ -32,7 +32,7 @@ abstract class DarsNegarDatabase : RoomDatabase() {
                 context.applicationContext,
                 DarsNegarDatabase::class.java,
                 "darsnegar.db",
-            ).fallbackToDestructiveMigration().build().also { instance = it }
+            ).build().also { instance = it }
         }
     }
 }

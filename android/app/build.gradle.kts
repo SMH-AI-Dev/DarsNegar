@@ -24,8 +24,8 @@ android {
         applicationId = "ir.darsnegar.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -72,7 +72,7 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
+        buildConfig = true // was android.defaults.buildfeatures.buildconfig in gradle.properties (deprecated)
     }
 
     packaging {

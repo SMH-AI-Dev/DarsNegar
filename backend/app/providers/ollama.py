@@ -14,11 +14,11 @@ class OllamaProvider:
                 response = await client.get(f"{self.base_url}/api/tags")
                 response.raise_for_status()
                 data = response.json()
-            models = [m.get("name", "") for m in data.get("models", [])]
-            configured = self.model or (models[0] if models else None)
+            models = [m["name"] for m in data.get("models", []) if m.get("name")]
+            configured = self.model or (self.resolve_model(models) if models else None)
             return {"state": "available", "installed_models": models,
                     "configured_model": configured,
-                    "model_ready": bool(configured)}
+                    "model_ready": bool(configured) and configured in models}
         except (httpx.HTTPError, ValueError):
             return {"state": "unavailable", "installed_models": [],
                     "configured_model": self.model or None,

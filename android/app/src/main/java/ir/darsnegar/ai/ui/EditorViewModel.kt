@@ -14,9 +14,14 @@ import ir.darsnegar.ai.data.model.Scene
 import ir.darsnegar.ai.data.model.VisualKind
 import ir.darsnegar.ai.data.model.VoiceInfo
 import ir.darsnegar.ai.domain.AssessmentItem
+import ir.darsnegar.ai.data.model.edited
+import ir.darsnegar.ai.data.model.scaledScenes
 import ir.darsnegar.ai.domain.VoiceCatalog
 import ir.darsnegar.ai.render.ExportProgress
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +58,7 @@ class EditorViewModel(
 
     private var exportJob: Job? = null
     private val cancelFlag = AtomicBoolean(false)
+    private val saveMutex = Mutex()
 
     init {
         load()
@@ -70,7 +76,13 @@ class EditorViewModel(
 
     private fun load() {
         viewModelScope.launch {
-            val project = container.projects.get(projectId)
+            val project = try {
+                container.projects.get(projectId)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _state.value = _state.value.copy(loading = false, error = e.message ?: "خواندن پروژه ناموفق بود.")
+                return@launch
+            }
             if (project == null) {
                 _state.value = _state.value.copy(loading = false, error = "پروژه پیدا نشد.")
                 return@launch
@@ -85,7 +97,7 @@ class EditorViewModel(
             val ready = container.tts.ensureReady()
             val persian = ready && container.tts.persianAvailable
             val system = if (persian) VoiceCatalog.systemVoices(container.tts.systemVoices, true) else emptyList()
-            val chosen = system.firstOrNull { it.id == preferred } ?: system.firstOrNull()
+            val chosen = system.firstOrNull { it.id == preferred }
             _state.value = _state.value.copy(
                 voices = system,
                 voiceId = chosen?.id ?: "",
@@ -106,8 +118,9 @@ class EditorViewModel(
         val scene = scenes.getOrNull(index) ?: return
         scenes[index] = transform(scene)
         _state.value = _state.value.copy(
-            project = project.copy(plan = project.plan.copy(scenes = scenes), updatedAt = System.currentTimeMillis()),
+            project = project.edited(plan = project.plan.copy(scenes = scenes)),
         )
+        save(false)
     }
 
     fun addScene() {
@@ -122,9 +135,10 @@ class EditorViewModel(
             durationSec = 7f,
         )
         _state.value = _state.value.copy(
-            project = project.copy(plan = project.plan.copy(scenes = scenes)),
+            project = project.edited(plan = project.plan.copy(scenes = scenes)),
             selectedScene = scenes.lastIndex,
         )
+        save(false)
     }
 
     fun deleteScene(index: Int) {
@@ -134,33 +148,37 @@ class EditorViewModel(
             _state.value = _state.value.copy(message = "حداقل یک صحنه لازم است.")
             return
         }
+        if (index !in scenes.indices) return
         scenes.removeAt(index)
         _state.value = _state.value.copy(
-            project = project.copy(plan = project.plan.copy(scenes = scenes)),
+            project = project.edited(plan = project.plan.copy(scenes = scenes)),
             selectedScene = (index - 1).coerceAtLeast(0),
         )
+        save(false)
     }
 
     fun moveScene(index: Int, delta: Int) {
         val project = _state.value.project ?: return
         val scenes = project.plan.scenes.toMutableList()
         val target = index + delta
-        if (target !in scenes.indices) return
+        if (index !in scenes.indices || target !in scenes.indices || delta == 0) return
         val item = scenes.removeAt(index)
         scenes.add(target, item)
         _state.value = _state.value.copy(
-            project = project.copy(plan = project.plan.copy(scenes = scenes)),
+            project = project.edited(plan = project.plan.copy(scenes = scenes)),
             selectedScene = target,
         )
+        save(false)
     }
 
     fun setVoice(id: String) {
         val project = _state.value.project ?: return
-        val voice = _state.value.voices.firstOrNull { it.id == id }
+        val voice = _state.value.voices.firstOrNull { it.id == id } ?: return
         _state.value = _state.value.copy(
             voiceId = id,
-            project = project.copy(voiceId = id, voiceName = voice?.name ?: "بدون گوینده"),
+            project = project.copy(voiceId = id, voiceName = voice.name, approved = false, updatedAt = System.currentTimeMillis()),
         )
+        save(false)
     }
 
     fun previewSceneAudio(index: Int) {
@@ -191,7 +209,7 @@ class EditorViewModel(
         val project = _state.value.project ?: return
         val s = project.settings
         _state.value = _state.value.copy(
-            project = project.copy(
+            project = project.edited(
                 settings = s.copy(
                     aspect = aspect ?: s.aspect,
                     resolution = resolution ?: s.resolution,
@@ -199,47 +217,56 @@ class EditorViewModel(
                     captions = captions ?: s.captions,
                     music = music ?: s.music,
                     watermark = watermark ?: s.watermark,
-                    durationSec = durationSec ?: s.durationSec,
+                    durationSec = durationSec?.coerceIn(60, 3600) ?: s.durationSec,
                 )
             )
         )
+        save(false)
     }
 
     fun save(showMessage: Boolean = true) {
-        val project = _state.value.project ?: return
         viewModelScope.launch {
-            _state.value = _state.value.copy(saving = true)
-            runCatching {
-                val thumb = container.exporter.generateThumbnail(project, project.settings.aspect)
-                val updated = project.copy(
-                    thumbnailPath = thumb,
-                    updatedAt = System.currentTimeMillis(),
-                    approved = project.approved,
-                )
-                container.projects.save(updated)
+            try {
+                persist(showMessage)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _state.value = _state.value.copy(
-                    project = updated,
-                    saving = false,
-                    message = if (showMessage) "پروژه ذخیره شد." else null,
+                    error = e.message ?: "ذخیره ناموفق بود.",
                 )
-            }.onFailure {
-                _state.value = _state.value.copy(saving = false, error = it.message ?: "ذخیره ناموفق بود.")
             }
         }
     }
 
+    private suspend fun persist(showMessage: Boolean = false): Project? = saveMutex.withLock {
+        val project = _state.value.project ?: return@withLock null
+        _state.value = _state.value.copy(saving = true)
+        try {
+            container.projects.save(project)
+            if (showMessage) _state.value = _state.value.copy(message = "پروژه ذخیره شد.", error = null)
+            project
+        } finally {
+            _state.value = _state.value.copy(saving = false)
+        }
+    }
+
     fun approve() {
+        if (_state.value.saving || _state.value.exporting) return
         val project = _state.value.project ?: return
+        if (project.plan.scenes.isEmpty()) {
+            _state.value = _state.value.copy(error = "سناریو خالی است.")
+            return
+        }
+        val updated = project.copy(approved = !project.approved, updatedAt = System.currentTimeMillis())
+        _state.value = _state.value.copy(project = updated, saving = true)
         viewModelScope.launch {
-            val updated = project.copy(approved = !project.approved, updatedAt = System.currentTimeMillis())
-            container.projects.save(updated)
-            _state.value = _state.value.copy(
-                project = updated,
-                message = if (updated.approved) "پروژه تأیید شد." else "تأیید پروژه برداشته شد.",
-            )
-            if (updated.approved) {
-                // Final approval hands over to the local render pipeline with progress + completion notice.
-                export()
+            try {
+                val saved = persist() ?: return@launch
+                _state.value = _state.value.copy(message = if (saved.approved) "پروژه تأیید شد." else "تأیید پروژه برداشته شد.", error = null)
+                if (saved.approved && _state.value.project == saved) export()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (_state.value.project == updated) _state.value = _state.value.copy(project = project)
+                _state.value = _state.value.copy(error = e.message ?: "ذخیرهٔ تأیید ناموفق بود.")
             }
         }
     }
@@ -265,10 +292,9 @@ class EditorViewModel(
                     createdAt = System.currentTimeMillis(),
                 )
             )
-            // Localized regeneration: only the affected scene narration is rewritten.
-            if (scope != "global" && scene.narration.contains(wrong)) {
-                updateScene(sceneIndex) { it.copy(narration = it.narration.replace(wrong, correct)) }
-            }
+            val current = _state.value.project ?: return@launch
+            _state.value = _state.value.copy(project = current.copy(approved = false, updatedAt = System.currentTimeMillis()))
+            save(false)
             _state.value = _state.value.copy(message = "اصلاح تلفظ ثبت شد و در ساخت ویدیو اعمال می‌شود.")
         }
     }
@@ -302,22 +328,16 @@ class EditorViewModel(
         }
         cancelFlag.set(false)
         // The teacher picks the final video duration (1..60 min); scene timings scale to fit.
-        val targetSec = project.settings.durationSec.coerceIn(60, 3600)
-        val currentTotal = scenes.sumOf { it.durationSec.toDouble() }.coerceAtLeast(1.0)
-        val renderScenes = if (kotlin.math.abs(currentTotal - targetSec.toDouble()) < 0.01) {
-            scenes.map { scene -> scene.copy(narration = effectiveNarration(scene)) }
-        } else {
-            scenes.map { scene ->
-                scene.copy(
-                    narration = effectiveNarration(scene),
-                    durationSec = (scene.durationSec / currentTotal * targetSec).toInt().toFloat().coerceIn(3f, 30f),
-                )
-            }
+        if (!project.approved) {
+            _state.value = _state.value.copy(error = "پیش از ساخت ویدیو، سناریوی فعلی را تأیید کنید.")
+            return
         }
+        _state.value = _state.value.copy(exporting = true, error = null, lastExport = null)
         exportJob = viewModelScope.launch {
-            _state.value = _state.value.copy(exporting = true, error = null, lastExport = null)
             runCatching {
-                save(showMessage = false)
+                val saved = persist() ?: error("پروژه پیدا نشد.")
+                check(saved == project && saved.approved) { "سناریو تغییر کرده است؛ دوباره آن را تأیید کنید." }
+                val renderScenes = project.scaledScenes().map { it.copy(narration = effectiveNarration(it)) }
                 val voice = _state.value.voices.firstOrNull { it.id == _state.value.voiceId }
                 val effective = project.copy(
                     plan = project.plan.copy(scenes = renderScenes),
@@ -360,6 +380,7 @@ class EditorViewModel(
                     error = if (cancelled) null else (e.message ?: "ساخت ویدیو ناموفق بود."),
                     message = if (cancelled) "ساخت ویدیو لغو شد." else null,
                 )
+                if (cancelled) throw e
             }
         }
     }
@@ -368,7 +389,6 @@ class EditorViewModel(
         cancelFlag.set(true)
         exportJob?.cancel()
         container.tts.stop()
-        _state.value = _state.value.copy(exporting = false, exportProgress = null)
     }
 
     fun deleteRender(id: String) = viewModelScope.launch { container.renders.delete(id) }
@@ -376,13 +396,18 @@ class EditorViewModel(
     fun clearMessage() { _state.value = _state.value.copy(message = null, error = null) }
 
     private fun effectiveNarration(scene: Scene): String {
-        val project = _state.value.project ?: return scene.narration
         var text = scene.narration
         _state.value.overrides
-            .filter { it.scope == "global" || it.sceneId == scene.id }
+            .filter { it.approved && it.originalText.isNotBlank() && (it.scope == "global" || it.sceneId == scene.id) }
             .forEach { o -> text = text.replace(o.originalText, o.replacementText) }
         return text
     }
+    override fun onCleared() {
+        cancelFlag.set(true)
+        container.tts.stop()
+        super.onCleared()
+    }
+
 
     companion object {
         fun factory(container: AppContainer, projectId: String) = object : ViewModelProvider.Factory {

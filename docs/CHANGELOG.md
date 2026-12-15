@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 — 2026-12-15
+
+- Audit fixes (see `docs/AUDIT_AND_SUGGESTIONS.md`): duplicate `edited()`/`scaledScenes()` declarations, `VideoExporter` compile/scope error and lost temp-dir cleanup, OFL.txt breaking the resource merger, thumbnail file leaks, dead duplicate `MainActivity`.
+- Backend: `/media` now serves only rendered MP4s instead of the whole data directory.
+- Added Gradle Wrapper 8.11.1 (AGP 8.10-compatible) and `ModelsTest` unit tests; removed stray `backend/tt.png` and leftover `.rej` file.
+- Verified: backend `pytest` (10 passed), Android unit tests, signed release APK build + `apksigner verify`. App version 1.2.1 (versionCode 4).
+
 ## 1.2.0 — 2026-12-10
 
 - Ported the DarsNegar Compose application from the sibling `App.1` source project into the main Android project.

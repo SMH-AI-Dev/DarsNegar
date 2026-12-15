@@ -246,3 +246,17 @@ data class RenderInfo(
     val hasAudio: Boolean,
     val note: String = "",
 )
+
+fun Project.edited(plan: ScriptPlan = this.plan, settings: ExportSettings = this.settings): Project {
+    if (plan == this.plan && settings == this.settings) return this
+    return copy(plan = plan, settings = settings, approved = false, updatedAt = System.currentTimeMillis())
+}
+
+fun Project.scaledScenes(): List<Scene> {
+    val scenes = plan.scenes
+    require(scenes.isNotEmpty()) { "سناریو خالی است." }
+    require(scenes.all { it.durationSec.isFinite() && it.durationSec > 0f }) { "مدت صحنه نامعتبر است." }
+    val total = scenes.sumOf { it.durationSec.toDouble() }
+    val target = settings.durationSec.coerceIn(60, 3600).toDouble()
+    return scenes.map { scene -> scene.copy(durationSec = (scene.durationSec / total * target).toFloat()) }
+}
