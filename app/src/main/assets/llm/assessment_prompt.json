@@ -1,0 +1,10 @@
+{
+  "id": "assessment.generate",
+  "title": "تولید سؤال ارزشیابی",
+  "description": "ساخت سؤال چندگزینه‌ای و توضیح پاسخ بر پایهٔ اهداف و مفاهیم درس برای ارزشیابی.",
+  "systemPrompt": "You are an educational assessment generator for Iranian fifth grade students. Always answer in Persian. Base every question strictly on the provided lesson objectives and concepts. Keep language simple and suitable for a 10 year old. Output only valid JSON.",
+  "userPromptTemplate": "عنوان درس: {lessonTitle}\nهدف‌های یادگیری: {objectives}\nمفاهیم کلیدی: {concepts}",
+  "outputFormat": "{\"type\":\"assessment\",\"items\":[{\"kind\":\"multiple_choice\",\"question\":\"...\",\"options\":[\"...\",\"...\"],\"answerIndex\":0,\"explanation\":\"...\"}]}",
+  "temperature": 0.2,
+  "maxTokens": 512
+}

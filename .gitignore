@@ -1,3 +1,64 @@
+# Gradle
+.gradle/
+build/
+**/build/
+.gradle/
+local.properties
+*.iml
+.cxx/
+.kotlin/
+
+# Android SDK & build outputs
+android-sdk/
+**/android-sdk/
+app/build/
+build/
+captures/
+.external/
+
+# Google services / keys
+google-services.json
+local.properties
+
+# Kotlin
+.kotlin/
+
+# Crash logs
+crashlytics/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+*.keystore
+!debug.keystore
+
+# Large files (use Git LFS or download separately)
+tools/*.zip
+tools/**/*.jar
+tools/gradle/
+tools/cmdline-tools/
+tools/build-tools/
+tools/platforms/
+tools/platform-tools/
+frames/
+temp-frames/
+*.mp4
+*.wav
+*.mp3
+VID_*.mp4
+
+# Local agent
+.local-agent/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
 # Python
 __pycache__/
 *.py[cod]

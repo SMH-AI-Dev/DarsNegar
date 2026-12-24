@@ -1,0 +1,40 @@
+name: Android release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Install Android SDK components
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.1'
+      - name: Build release APK
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Sign development distribution APK
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/development.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" sign --ks "$RUNNER_TEMP/development.keystore" --ks-pass pass:android --key-pass pass:android --out DarsNegar-development.apk app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.0' }}
+        run: |
+          gh release create "$RELEASE_TAG" DarsNegar-development.apk --target "$GITHUB_SHA" --title "DarsNegar $RELEASE_TAG" --notes 'Android development-signed build. This build uses a temporary signing key and cannot update installations signed with another key.'

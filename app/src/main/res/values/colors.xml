@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_navy">#101A33</color>
+    <color name="brand_teal">#17B8A6</color>
+    <color name="brand_amber">#F2B34B</color>
+    <color name="brand_ink">#17223B</color>
+    <color name="white">#FFFFFF</color>
+</resources>

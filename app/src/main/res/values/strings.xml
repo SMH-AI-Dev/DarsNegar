@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">درس‌نگار</string>
+    <string name="app_subtitle">استودیوی هوشمند ویدیوی آموزشی</string>
+    <string name="channel_render">رندر ویدیو</string>
+    <string name="channel_render_desc">اعلان‌های ساخت ویدیوی آموزشی</string>
+</resources>

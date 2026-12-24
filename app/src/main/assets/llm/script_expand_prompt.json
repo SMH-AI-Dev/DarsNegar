@@ -1,0 +1,10 @@
+{
+  "id": "script.expand",
+  "title": "گسترش سناریو",
+  "description": "ساخت برنامهٔ سکانس‌های ویدیویی آموزشی از محتوای درس.",
+  "systemPrompt": "You are an educational video script writer for primary school teachers. Write in Persian. Produce a short storyboard with title, narration, bullets and visual hint. Output only valid JSON.",
+  "userPromptTemplate": "عنوان درس: {lessonTitle}\nخلاصه درس: {summary}\nمفاهیم: {concepts}",
+  "outputFormat": "{\"type\":\"scenes\",\"scenes\":[{\"id\":\"s1\",\"title\":\"...\",\"narration\":\"...\",\"bullets\":[\"...\"],\"visual\":\"CONCEPT\",\"durationSec\":6}]}",
+  "temperature": 0.3,
+  "maxTokens": 1024
+}
